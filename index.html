@@ -494,7 +494,7 @@ function makeGrain(){grain=[];for(let n=0;n<3;n++){const g=document.createElemen
   grain.push(g)}}
 function frame(now){
   const FPS=10,step10=Math.max(0,Math.floor((now-t0)/1000*FPS));
-  if(done)return;if(!cv.isConnected){running=false;return}if(!flagImg||step10===lastStep){requestAnimationFrame(frame);return}
+  if(done)return;if(!cv.isConnected){running=false;return}if(!flagImg||step10===lastStep){next();return}
   lastStep=step10;flagImg=flagImgs[step10%3];poleImg=poleImgs[(step10+1)%3];const t=step10/FPS;cx.clearRect(0,0,W,H);
   const jr=rng(step10*31+7),jx=(jr()-.5)*.5*S,jy=(jr()-.5)*.5*S;
   let lift=0,amp=1.6,speed=4.2,wl=46;
@@ -508,12 +508,19 @@ function frame(now){
   cx.drawImage(poleImg,0,0);cx.restore();
   // knock speckles out of the ink for a worn, printed feel
   cx.save();cx.globalCompositeOperation='destination-out';cx.drawImage(grain[step10%3],0,0);cx.restore();
-  if(!done)requestAnimationFrame(frame);
+  next();
 }
+// wait for the next 10 fps step instead of spinning every display frame; park while hidden or scrolled off screen
+let tm=0,rq=0,onScreen=true;
+function next(){clearTimeout(tm);cancelAnimationFrame(rq);if(done||!cv.isConnected||document.hidden||!onScreen)return;
+  const ms=100-((performance.now()-t0)%100);tm=setTimeout(()=>{rq=requestAnimationFrame(frame)},ms)}
+const kick=()=>{lastStep=-1;next()};
+try{new IntersectionObserver(e=>{onScreen=e[e.length-1].isIntersecting;onScreen?kick():next()}).observe(cv)}catch(e){}
+document.addEventListener('visibilitychange',()=>{document.hidden?next():kick()});
 
 
-build().then(()=>requestAnimationFrame(frame));
-return{stop(){done=true},resume(){if(!running&&!done){running=true;lastStep=-1;requestAnimationFrame(frame)}},rebuild:build};
+build().then(kick);
+return{stop(){done=true;next()},resume(){if(!done){running=true;kick()}},rebuild:build};
 }
 (()=>{
 const sp=document.getElementById('splash'),ctl=gritFlag(document.getElementById('splashFlag'),sp);
@@ -1029,6 +1036,7 @@ $('setup').addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.c
 let AC=null;
 function beep(f=880,ms=140,vol=.25){
   if(!S.sound||!AC)return;
+  try{if(AC.state==='suspended')AC.resume()}catch(e){}if(!R||R.paused||R.done)acIdle(ms+900);
   const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;
   o.type='square';o.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+ms/1000);
   o.connect(g).connect(AC.destination);o.start(t);o.stop(t+ms/1000+.02);
@@ -1036,7 +1044,7 @@ function beep(f=880,ms=140,vol=.25){
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 
 /* running */
-let R=null,raf=0,iv=0,lock=null;
+let R=null,raf=0,iv=0,lt=0,lock=null,acT=0;
 const now=()=>performance.now()/1000;
 const segT=()=>R.acc+(R.paused?0:now()-R.t0);
 
@@ -1046,9 +1054,9 @@ function start(){
   R={m,P:m==='sw'?null:plan(m,S.v[m]),i:0,acc:0,t0:now(),paused:false,last:-1,laps:[],lapAt:0,done:false};
   $('rtl').innerHTML=R.P?R.P.map(s=>{const n=s.k==='work'&&s.r?`<b>${s.r}</b>`:'';return `<i class="${s.k}" style="flex-grow:${s.d}">${n}<u>${n}</u></i>`}).join(''):'';$('rtl').style.display=R.P?'':'none';
   $('run').classList.add('show');fitTl();$('laps').innerHTML='';
-  try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>lock=l).catch(()=>{})}catch(e){}
+  wake(true);
   beep(1320,220);buzz(80);speak(R.P?cue(R.P[0]):'Go');
-  loop();clearInterval(iv);iv=setInterval(tick,200);
+  clearInterval(iv);loop();
 }
 /* last-3-seconds alert before work */
 function fxClear(){const f=$('fx');if(f)f.className='';const d=document.querySelector('.run .dial');if(d)d.classList.remove('pz')}
@@ -1059,8 +1067,20 @@ function fxTick(s,left){
   else if(fx==='pulse'){const d=document.querySelector('.run .dial');d.classList.remove('pz');void d.offsetWidth;d.classList.add('pz');f.className='';void f.offsetWidth;f.className='edge'}
   else if(fx==='fill'&&left===3){f.className='';void f.offsetWidth;f.className='fill'}
 }
-function loop(){tick();raf=requestAnimationFrame(loop)}
-function stop(){fxClear();cancelAnimationFrame(raf);clearInterval(iv);R=null;$('run').className='run';try{lock&&lock.release()}catch(e){}lock=null}
+function loop(){
+  clearTimeout(lt);cancelAnimationFrame(raf);
+  if(!R||R.done)return;tick();if(!R||R.done||R.paused)return; // paused: nothing moves, so nothing is scheduled
+  // always land on the exact moment the digits change
+  // stopwatch: 10/s for the tenths. Timers: just often enough that the ring advances about 2px per redraw (20/s cap, 1/s floor)
+  if(!R.cpx){const f=document.getElementById('fg'),w=f&&f.getBoundingClientRect().width;R.cpx=w?Math.PI*w:900}
+  let ms=document.hidden?1000:R.P?Math.min(1000,Math.max(50,R.P[R.i].d/R.cpx*2000)):100;
+  if(R.P){const s=R.P[R.i],f=(s.d-segT())%1;ms=Math.min(ms,Math.max(10,f*1000+8))}
+  lt=setTimeout(document.hidden?loop:()=>{raf=requestAnimationFrame(loop)},ms);
+}
+const wake=on=>{try{if(on){if(!lock&&navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{lock=l;l.addEventListener&&l.addEventListener('release',()=>{if(lock===l)lock=null})}).catch(()=>{})}else{lock&&lock.release();lock=null}}catch(e){}};
+// let the audio hardware sleep whenever no workout is counting
+const acIdle=(ms=900)=>{clearTimeout(acT);acT=setTimeout(()=>{try{if(AC&&AC.state==='running'&&(!R||R.paused||R.done))AC.suspend()}catch(e){}},ms)};
+function stop(){fxClear();cancelAnimationFrame(raf);clearTimeout(lt);clearInterval(iv);R=null;$('run').className='run';wake(false);acIdle(300)}
 
 function advance(over){
   R.i++;fxClear();
@@ -1070,7 +1090,7 @@ function advance(over){
 }
 function finish(){
   R.done=true;speak('Done. Nice work.');R.paused=true;beep(1320,180);setTimeout(()=>beep(1320,180),250);setTimeout(()=>beep(1760,500),500);buzz([200,100,200,100,400]);
-  cancelAnimationFrame(raf);clearInterval(iv);draw();
+  cancelAnimationFrame(raf);clearTimeout(lt);clearInterval(iv);draw();wake(false);acIdle(1500);
 }
 function tick(){
   if(!R||R.done)return;
@@ -1115,7 +1135,7 @@ function draw(){
   }
   if(!R.done){if($('pp').dataset.s!==String(R.paused)){$('pp').innerHTML=R.paused?PLAY:PAUSE;$('pp').dataset.s=String(R.paused)}$('pp').setAttribute('aria-label',R.paused?'Resume':'Pause');put('right','textContent','Skip')}
   if(R.paused&&!R.done)cls+=' paused';
-  put(run,'className',cls);put('phase','textContent',phase);put('rnd','textContent',rnd);put('clock','innerHTML',`<span class="cv">${lab?`<i class="rl">${lab}</i>`:''}<b class="tm">${clock}</b>${next?`<i class="nx">${next}</i>`:''}</span>`);put('clock','className','clock num'+(clock.replace(/<[^>]+>/g,'').length>5?' long':''));put('next','textContent',next);
+  put(run,'className',cls);put('phase','textContent',phase);put('rnd','textContent',rnd);{const ch=`<span class="cv">${lab?`<i class="rl">${lab}</i>`:''}<b class="tm">${clock}</b>${next?`<i class="nx">${next}</i>`:''}</span>`;if(R.ch!==ch){$('clock').innerHTML=ch;R.ch=ch}}put('clock','className','clock num'+(clock.replace(/<[^>]+>/g,'').length>5?' long':''));put('next','textContent',next);
   if(R.P){const kids=$('rtl').children,key=R.done?-2:R.i;
     if(R.di!==key){for(let j=0;j<kids.length;j++){const d=R.done||j<R.i;kids[j].lastChild.style.width=d?'100%':'0'}R.di=key}
     if(!R.done)kids[R.i].lastChild.style.width=(Math.min(1,Math.max(0,prog))*100).toFixed(2)+'%'}
@@ -1139,7 +1159,7 @@ $('pp').addEventListener('click',()=>{toggle()});
 function toggle(){
   if(!R)return;
   if(R.done){start();return}
-  if(R.paused){R.paused=false;R.t0=now();try{AC&&AC.resume()}catch(e){}}else{R.acc=segT();R.paused=true}
+  if(R.paused){R.paused=false;R.t0=now();try{AC&&AC.resume()}catch(e){};wake(true);loop()}else{R.acc=segT();R.paused=true;wake(false);acIdle()}
   draw();
 }
 $('left').addEventListener('click',()=>{
@@ -1152,7 +1172,7 @@ $('left').addEventListener('click',()=>{
 $('right').addEventListener('click',()=>{if(R&&R.P&&!R.done){R.acc=R.P[R.i].d;R.t0=now();if(R.paused){R.paused=false;tick();R.acc=segT();R.paused=true;draw()}else tick()}});
 $('snd').addEventListener('click',()=>{S.sound=!S.sound;save();if(R)draw()});
 document.addEventListener('keydown',e=>{if(!R)return;if(e.code==='Space'){e.preventDefault();$('pp').click()}if(e.key==='Escape')stop()});
-document.addEventListener('visibilitychange',()=>{if(R&&!document.hidden){tick();try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>lock=l).catch(()=>{})}catch(e){}}});
+document.addEventListener('visibilitychange',()=>{if(!R)return;if(!R.paused&&!R.done){if(!document.hidden)wake(true);loop()}});
 
 /* UI motion: sliding segmented controls, springy toggles, rolling numbers and page slides.
    Screens re-render on every change, so we snapshot the old state, render, then animate from it. */
