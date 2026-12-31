@@ -221,11 +221,11 @@ nav button{font-size:11px}
 .run.rest,.run.done{background:var(--rbg);--rb:var(--rbg)}
 /* go alert */
 .run>*:not(#fx){position:relative;z-index:1}
-#fx{position:absolute;inset:0;z-index:0;pointer-events:none;background:var(--wbg);opacity:0}
+#fx{position:absolute;inset:0;z-index:0;pointer-events:none;background:var(--fxc,var(--wbg));opacity:0}
 #fx.flash{animation:fxflash .9s ease-out}
 @keyframes fxflash{0%{opacity:0}10%{opacity:1}55%{opacity:.15}100%{opacity:0}}
-#fx.edge{opacity:1;background:transparent;box-shadow:inset 0 0 0 0 var(--wbg);animation:fxedge .9s ease-out}
-@keyframes fxedge{0%{box-shadow:inset 0 0 0 0 var(--wbg)}15%{box-shadow:inset 0 0 0 22px var(--wbg)}100%{box-shadow:inset 0 0 0 0 var(--wbg)}}
+#fx.edge{opacity:1;background:transparent;box-shadow:inset 0 0 0 0 var(--fxc,var(--wbg));animation:fxedge .9s ease-out}
+@keyframes fxedge{0%{box-shadow:inset 0 0 0 0 var(--fxc,var(--wbg))}15%{box-shadow:inset 0 0 0 22px var(--fxc,var(--wbg))}100%{box-shadow:inset 0 0 0 0 var(--fxc,var(--wbg))}}
 .run .dial.pz{animation:fxpulse .9s cubic-bezier(.2,.8,.3,1)}
 @keyframes fxpulse{0%{transform:scale(1)}15%{transform:scale(1.07)}100%{transform:scale(1)}}
 #fx.fill{opacity:1;transform-origin:bottom;transform:scaleY(0);animation:fxfill 3s linear forwards}
@@ -815,10 +815,10 @@ const MODES={
   sw:{name:'Stopwatch',sub:'Count Up from Zero',fields:[],presets:[]},
   emom:{name:'EMOM',sub:'Every Minute on the Minute',fields:[['prep','Get Ready','Before Round 1',5,0,60,1],['every','Every','Start a New Round Each',15,15,600,1],['rounds','Rounds','',1,1,99,0]],
       presets:[['10 min',{every:60,rounds:10}],['20 min',{every:60,rounds:20}],['E2MOM × 6',{every:120,rounds:6}],['E90s × 8',{every:90,rounds:8}],['E30s × 20',{every:30,rounds:20}]]},
-  iv:{name:'Intervals',sub:'Custom Work and Rest',fields:[['prep','Get Ready','Before Round 1',5,0,60,1],['work','Work','',5,5,3600,1],['rest','Rest','',5,0,3600,1],['rounds','Rounds','',1,1,99,0]],
+  iv:{name:'Intervals',sub:'Custom Work and Rest',fields:[['prep','Get Ready','Before Round 1',5,0,60,1],['work','Work','',5,5,3600,1],['rest','Rest','',5,0,3600,1],['rounds','Rounds','',1,1,99,0],['cycles','Cycles','Repeat All Rounds',1,1,20,0],['crest','Cycle Rest','Between Cycles',5,0,3600,1]],
       presets:[['Tabata 20/10 × 8',{work:20,rest:10,rounds:8}],['40/20 × 10',{work:40,rest:20,rounds:10}],['30/30 × 12',{work:30,rest:30,rounds:12}],['45/15 × 8',{work:45,rest:15,rounds:8}],['60/30 × 6',{work:60,rest:30,rounds:6}]]}
 };
-const DEF={cd:{t:300,dir:'down',prep:10},sw:{},emom:{every:60,rounds:10,prep:10},iv:{work:40,rest:20,rounds:8,prep:10}};
+const DEF={cd:{t:300,dir:'up',prep:10},sw:{},emom:{every:60,rounds:10,prep:10},iv:{work:40,rest:20,rounds:8,prep:10,cycles:1,crest:60}};
 let S={fx:'flash',mode:'iv',v:JSON.parse(JSON.stringify(DEF)),sound:true};
 try{const s=JSON.parse(localStorage.getItem('wt-v1'));if(s&&s.v){S.mode=(s.mode in MODES||['set','log','pct','cv'].includes(s.mode))&&s.mode!=='sw'?(s.mode==='pct'||s.mode==='cv'?'log':s.mode):S.mode;S.sound=s.sound!==false;S.voice=!!s.voice;S.theme=s.theme||'auto';S.fx=s.fx||'flash';S.cols=s.cols||{};S.vname=s.vname||'';for(const k in DEF)S.v[k]={...DEF[k],...(s.v[k]||{})}}}catch(e){}
 const DEFCOL={work:'#2e8b83',rest:'#dd6328',prep:'#eab42e'};
@@ -831,7 +831,11 @@ function plan(m,v){
   const P=[];
   if(m==='cd'){if(v.prep)P.push({k:'prep',d:v.prep,l:'Get Ready',r:0});P.push({k:'work',d:v.t,l:'Go',r:0})}
   if(m==='emom'){if(v.prep)P.push({k:'prep',d:v.prep,l:'Get Ready',r:0});for(let i=1;i<=v.rounds;i++)P.push({k:'work',d:v.every,l:'Round '+i,r:i})}
-  if(m==='iv'){if(v.prep)P.push({k:'prep',d:v.prep,l:'Get Ready',r:0});for(let i=1;i<=v.rounds;i++){P.push({k:'work',d:v.work,l:'Work',r:i});if(v.rest&&i<v.rounds)P.push({k:'rest',d:v.rest,l:'Rest',r:i})}}
+  if(m==='iv'){if(!(v.cycles>=1))v.cycles=1;if(v.crest==null)v.crest=60;
+    if(v.prep)P.push({k:'prep',d:v.prep,l:'Get Ready',r:0,c:0});
+    for(let c=1;c<=v.cycles;c++){
+      for(let i=1;i<=v.rounds;i++){P.push({k:'work',d:v.work,l:'Work',r:i,c});if(v.rest&&i<v.rounds)P.push({k:'rest',d:v.rest,l:'Rest',r:i,c})}
+      if(c<v.cycles&&v.crest)P.push({k:'rest',d:v.crest,l:'Cycle Rest',r:v.rounds,c})}}
   return P;
 }
 
@@ -858,14 +862,14 @@ function renderSetup(){
        <p class="note">Counts up from zero until you stop it. Tap Lap while it runs to record splits, handy for runs, rows and For Time workouts.</p>`;
   }else{
     const P=plan(m,v),tot=P.reduce((a,s)=>a+s.d,0),work=P.filter(s=>s.k==='work').reduce((a,s)=>a+s.d,0);
-    const meta=m==='cd'?(v.dir==='up'?'Counting Up':'Counting Down'):`${v.rounds} Rounds · ${mmss(work)} Work`;
+    const meta=m==='cd'?(v.dir==='up'?'Counting Up':'Counting Down'):`${v.rounds} Rounds${m==='iv'&&v.cycles>1?` × ${v.cycles} Cycles`:''} · ${mmss(work)} Work`;
     const sum=k=>P.filter(s=>s.k===k).reduce((a,s)=>a+s.d,0),rest=sum('rest'),prep=sum('prep');
     h=`<div class="tot viz" aria-label="Total ${mmss(tot)}, ${meta}"><b class="num${mmss(tot).length>5?' long':''}">${mmss(tot)}</b>${m==='cd'?`<div class="useg dseg" role="group" aria-label="Count direction"><button data-dir="up" aria-pressed="${v.dir==='up'}">UP</button><button data-dir="down" aria-pressed="${v.dir!=='up'}">DOWN</button></div>`:''}</div>
        <div class="tl">${P.map(s=>`<i class="${s.k}" style="flex-grow:${s.d}">${s.k==='work'&&s.r?`<b>${s.r}</b>`:''}</i>`).join('')}</div>
        <div class="legend">${v.prep?`<span><i style="background:var(--prep)"></i>Get Ready <b>${mmss(prep)}</b></span>`:''}<span><i style="background:var(--work)"></i>${m==='emom'?'Rounds':'Work'} <b>${mmss(work)}</b></span>${m==='iv'&&rest?`<span><i style="background:var(--rest)"></i>Rest <b>${mmss(rest)}</b></span>`:''}</div>`;
     h+=`<div class="seg" role="group" aria-label="Timer Type"><button data-ivk="cd" aria-pressed="${m==='cd'}">Timer</button><button data-ivk="iv" aria-pressed="${m==='iv'}">Work / Rest</button><button data-ivk="emom" aria-pressed="${m==='emom'}">EMOM</button></div>`;
     if(M.presets.length)h+=`<div class="chips">${M.presets.map(([n,p],i)=>`<button class="chip${Object.keys(p).every(k=>v[k]===p[k])?' on':''}" data-p="${i}">${n}</button>`).join('')}</div>`;
-    h+=M.fields.map(([k,l,s,st,mn,mx,isT])=>`<div class="field"><label>${l}${s?`<small>${s}</small>`:''}</label><div class="step">
+    h+=M.fields.filter(f=>!(m==='iv'&&f[0]==='crest'&&v.cycles<2)).map(([k,l,s,st,mn,mx,isT])=>`<div class="field"><label>${l}${s?`<small>${s}</small>`:''}</label><div class="step">
        <button data-f="${k}" data-d="-1" aria-label="Less ${l}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h12"/></svg></button><button class="val num" data-k="${k}" aria-label="Type ${l}">${isT?mmss(v[k]):v[k]}</button><button data-f="${k}" data-d="1" aria-label="More ${l}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h12M8 2v12"/></svg></button></div></div>`).join('');
     if(m==='emom')h+=`<p class="note">Do the work at the top of each round, rest for whatever time is left, and go again when the clock rolls over.</p>`;
   }
@@ -953,7 +957,7 @@ function speak(t){
   if(!S.voice||!SYN)return;
   try{SYN.cancel();const u=new SpeechSynthesisUtterance(t),v=voices().find(x=>x.name===S.vname);if(v){u.voice=v;u.lang=v.lang}u.rate=1.05;u.volume=1;SYN.speak(u)}catch(e){}
 }
-const cue=s=>!s?'Go':s.k==='prep'?'Get ready':s.k==='rest'?'Rest':R&&R.m==='iv'?'Work':R&&R.m==='emom'?'Round '+s.r:'Go';
+const cue=s=>!s?'Go':s.k==='prep'?'Get ready':s.k==='rest'?(s.l==='Cycle Rest'?'Cycle complete. Rest':'Rest'):R&&R.m==='iv'?(s.r===1&&s.c>1?'Cycle '+s.c+'. Work':'Work'):R&&R.m==='emom'?'Round '+s.r:'Go';
 const SW=(id,on)=>`<button class="sw" data-tg="${id}" role="switch" aria-checked="${on}"><span></span></button>`;
 let setMsg='';
 function renderSettings(){
@@ -986,7 +990,7 @@ function renderSettings(){
 }
 let setFlagBox=null,setFlagCtl=null;
 function attachSetFlag(){
-  if(!setFlagBox){setFlagBox=document.createElement('div');setFlagBox.className='setflag';setFlagBox.innerHTML='<canvas aria-hidden="true"></canvas><p class="legal">© 2026 Studio GRIT. All rights reserved.<br>Version 1.0</p>'}
+  if(!setFlagBox){setFlagBox=document.createElement('div');setFlagBox.className='setflag';setFlagBox.innerHTML='<canvas aria-hidden="true"></canvas><p class="legal">© 2026 Studio GRIT. All rights reserved.<br>Version 1.1</p>'}
   $('setup').appendChild(setFlagBox);
   if(!setFlagCtl)setFlagCtl=gritFlag(setFlagBox.firstChild,setFlagBox);else setFlagCtl.resume();
 }
@@ -1034,9 +1038,19 @@ $('setup').addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.c
 
 /* sound */
 let AC=null;
+// iOS pauses Web Audio ("interrupted") when speech, a call, a notification or the lock screen takes the audio session,
+// and an old context can stay silent after that. Each Start makes a new context inside the tap and plays a silent
+// buffer to unlock it; beeps also wake a context that is suspended or interrupted.
+function acOpen(){
+  try{if(AC&&AC.state!=='closed')AC.close()}catch(e){}
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();
+    const b=AC.createBuffer(1,1,22050),src=AC.createBufferSource();src.buffer=b;src.connect(AC.destination);src.start(0);AC.resume();
+    const c=AC;c.onstatechange=()=>{if(c===AC&&c.state!=='running'&&c.state!=='closed'&&R&&!R.paused&&!R.done)try{c.resume()}catch(e){}};
+  }catch(e){AC=null}
+}
 function beep(f=880,ms=140,vol=.25){
   if(!S.sound||!AC)return;
-  try{if(AC.state==='suspended')AC.resume()}catch(e){}if(!R||R.paused||R.done)acIdle(ms+900);
+  try{if(AC.state!=='running')AC.resume()}catch(e){}if(!R||R.paused||R.done)acIdle(ms+900);
   const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;
   o.type='square';o.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+ms/1000);
   o.connect(g).connect(AC.destination);o.start(t);o.stop(t+ms/1000+.02);
@@ -1049,7 +1063,7 @@ const now=()=>performance.now()/1000;
 const segT=()=>R.acc+(R.paused?0:now()-R.t0);
 
 function start(){
-  try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){AC=null}
+  acOpen();
   const m=S.mode;
   R={m,P:m==='sw'?null:plan(m,S.v[m]),i:0,acc:0,t0:now(),paused:false,last:-1,laps:[],lapAt:0,done:false};
   $('rtl').innerHTML=R.P?R.P.map(s=>{const n=s.k==='work'&&s.r?`<b>${s.r}</b>`:'';return `<i class="${s.k}" style="flex-grow:${s.d}">${n}<u>${n}</u></i>`}).join(''):'';$('rtl').style.display=R.P?'':'none';
@@ -1061,8 +1075,9 @@ function start(){
 /* last-3-seconds alert before work */
 function fxClear(){const f=$('fx');if(f)f.className='';const d=document.querySelector('.run .dial');if(d)d.classList.remove('pz')}
 function fxTick(s,left){
-  if(!(s.k==='rest'||s.k==='prep')||s.d<4||left>3||left<1)return;
-  const fx=S.fx||'flash',f=$('fx');
+  if(!R||!R.P||s.d<4||left>3||left<1)return;
+  const fx=S.fx||'flash',f=$('fx'),nx=R.P[R.i+1];
+  f.style.setProperty('--fxc',s.k==='work'?'var(--rest)':'var(--wbg)');
   if(fx==='flash'){f.className='';void f.offsetWidth;f.className='flash'}
   else if(fx==='pulse'){const d=document.querySelector('.run .dial');d.classList.remove('pz');void d.offsetWidth;d.classList.add('pz');f.className='';void f.offsetWidth;f.className='edge'}
   else if(fx==='fill'&&left===3){f.className='';void f.offsetWidth;f.className='fill'}
@@ -1109,7 +1124,7 @@ function draw(){
   let cls='run show',phase,rnd='',clock,prog,next='',lab='';
   if(R.done){
     const tot=R.P.reduce((a,s)=>a+s.d,0);
-    cls+=' done';phase='Done';rnd=R.m==='cd'?'Time’s Up':`${R.P.filter(s=>s.k==='work').length} Rounds Complete`;
+    cls+=' done';phase='Done';rnd=R.m==='cd'?'Time’s Up':(R.m==='iv'&&(S.v.iv.cycles||1)>1?`${S.v.iv.cycles} Cycles Complete`:`${R.P.filter(s=>s.k==='work').length} Rounds Complete`);
     clock=mmss(R.m==='cd'?S.v.cd.t:tot);prog=1;next='Nice Work';
     put('left','textContent','Close');$('right').hidden=true;$('pp').dataset.s='done';$('pp').innerHTML='<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg>';$('pp').setAttribute('aria-label','Start again');
     put('hint','textContent','');
@@ -1124,12 +1139,12 @@ function draw(){
     const s=R.P[R.i],t=segT(),left=s.d-t,nx=R.P[R.i+1];
     if(s.k!=='work')cls+=' '+s.k;
     phase=R.paused?'Paused':(R.m==='cd'&&s.k==='work'?'Go':R.m==='emom'&&s.k==='work'?'Go':s.l);
-    const rounds=R.P.filter(x=>x.k==='work').length;
+    const CY=R.m==='iv'?(S.v.iv.cycles||1):1,rounds=R.P.filter(x=>x.k==='work').length/CY;
     rnd=R.m==='cd'?'':s.r?`Round ${s.r} of ${rounds}`:`${rounds} Rounds Ahead`;
     clock=R.m==='cd'&&s.k==='work'&&S.v.cd.dir==='up'?mmss(Math.floor(t)):mmss(Math.ceil(left));prog=t/s.d;lab=R.m!=='cd'&&s.r?`Round ${s.r}`:'';
-    if(R.m!=='cd'){lab=phase;phase=s.r?`Round ${s.r}`:`${rounds} Rounds`;rnd=s.r?`of ${rounds}`:'Ahead'} /* round on top, phase inside the dial */
+    if(R.m!=='cd'){lab=phase;phase=s.r?`Round ${s.r}`:`${rounds} Rounds`;rnd=s.r?`of ${rounds}`:'Ahead';if(CY>1)rnd=s.c?`${rnd} · Cycle ${s.c} of ${CY}`:`× ${CY} Cycles Ahead`} /* round on top, phase inside the dial */
     const remain=left+R.P.slice(R.i+1).reduce((a,x)=>a+x.d,0);
-    next=R.m==='cd'?(nx?`Next: ${S.v.cd.dir==='up'?'Count Up to':'Go'} ${mmss(nx.d)}`:''):nx?`Next: ${nx.k==='rest'?'Rest':nx.k==='work'&&R.m==='iv'?'Work':'Round '+nx.r} ${mmss(nx.d)}`:R.m==='cd'?'':'Last One, Finish Strong';
+    next=R.m==='cd'?(nx?`Next: ${S.v.cd.dir==='up'?'Count Up to':'Go'} ${mmss(nx.d)}`:''):nx?`Next: ${nx.k==='rest'?(nx.l||'Rest'):nx.k==='work'&&R.m==='iv'?(CY>1&&nx.c>1&&nx.c!==s.c?`Cycle ${nx.c} Work`:'Work'):'Round '+nx.r} ${mmss(nx.d)}`:R.m==='cd'?'':'Last One, Finish Strong';
     put('left','textContent','Reset');$('right').hidden=R.m==='cd'&&s.k!=='prep';
     put('hint','textContent','');
   }
@@ -1172,7 +1187,7 @@ $('left').addEventListener('click',()=>{
 $('right').addEventListener('click',()=>{if(R&&R.P&&!R.done){R.acc=R.P[R.i].d;R.t0=now();if(R.paused){R.paused=false;tick();R.acc=segT();R.paused=true;draw()}else tick()}});
 $('snd').addEventListener('click',()=>{S.sound=!S.sound;save();if(R)draw()});
 document.addEventListener('keydown',e=>{if(!R)return;if(e.code==='Space'){e.preventDefault();$('pp').click()}if(e.key==='Escape')stop()});
-document.addEventListener('visibilitychange',()=>{if(!R)return;if(!R.paused&&!R.done){if(!document.hidden)wake(true);loop()}});
+document.addEventListener('visibilitychange',()=>{if(!R)return;if(!R.paused&&!R.done){if(!document.hidden){wake(true);try{AC&&AC.state!=='running'&&AC.resume()}catch(e){}}loop()}});
 
 /* UI motion: sliding segmented controls, springy toggles, rolling numbers and page slides.
    Screens re-render on every change, so we snapshot the old state, render, then animate from it. */

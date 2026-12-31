@@ -27,3 +27,14 @@ python3 -m http.server 8000
 ## Install on a phone
 
 Open the deployed URL and choose Add to Home Screen. It installs with the GRIT flag icon and opens full screen.
+
+## Changelog
+
+**1.1** (Dec 31, 2026)
+- Work / Rest: Cycles repeat all rounds, with an optional Cycle Rest between them.
+- The 3-2-1 flash now plays at the end of every block. Work blocks flash orange so it shows on the green screen.
+- Sound: each Start sets up fresh audio and recovers if the phone interrupts it.
+- Battery: the running screen redraws only when something moves. While paused or finished it does nothing, and the screen may sleep.
+- Timer: an UP / DOWN toggle replaces the ring chart. Presets now run from 5 to 30 min.
+
+**1.0**: First release.
